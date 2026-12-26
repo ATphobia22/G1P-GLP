@@ -74,12 +74,18 @@ class HardwareBridgeTests(unittest.TestCase):
                 database_path=Path(temp_dir) / "faith-neutrality.sqlite3",
                 policy_version="1.0.0",
             )
+            declined_ref = engine.record_devotional_consent(
+                beneficiary_id="beneficiary-001",
+                content_id="optional-prayer",
+                content_label="Optional devotional content",
+                accepted=False,
+            )
             service = engine.evaluate_service(ServiceRequest(
                 beneficiary_id="beneficiary-001",
                 service_id="core-service",
                 eligible=True,
                 devotional_content_id="optional-prayer",
-                devotional_opt_in=False,
+                devotional_consent_ref=declined_ref,
             ))
         software_bridge = HardwareDecisionBridge(key, policy_version="1.0.0")
         baseline_envelope = software_bridge.encode(
