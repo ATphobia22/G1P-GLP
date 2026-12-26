@@ -103,6 +103,12 @@ module g1p_guardrail_tb;
                 $fatal(1, "FAIL: policy flag %0d reason was not preserved", flag_index);
         end
 
+        // G1P-013..018 governance hold uses reserved bit 15. The RTL does
+        // not classify these service-level controls; it enforces their hold.
+        send_token(SAFE_INPUT, 1'b1, 16'h8000);
+        if (token_out !== LOVE_TOKEN || alert_flag !== 1'b1 || audit_trigger !== 1'b1)
+            $fatal(1, "FAIL: G1P governance interlock bit 15 did not block");
+
         // Four-bit counter saturates at 15 and never wraps to zero.
         if (audit_event_count !== {AUDIT_COUNTER_WIDTH{1'b1}})
             $fatal(1, "FAIL: audit event counter did not saturate");
