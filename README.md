@@ -44,6 +44,12 @@ Every blocked token produces a one-cycle `audit_trigger`, captures the blocked t
 
 The canonical mapping is in `integration/policy-flag-map.json`. A software category may assert multiple bits. Unmapped future categories assert bit 15 and block. An empty software category list is a documented coverage gap, not an allow rule.
 
+## G1P-013–018 governance interlock
+
+The software policy plane emits signed, versioned decisions for equal provider treatment, beneficiary freedom of conscience, voluntary/separate devotional activity, pluralistic ranking, provider independence/expression, and notice/redress/outcome accountability. The trusted hardware bridge verifies the HMAC envelope, policy version, timestamp, and monotonic sequence. `signed_envelope_to_hardware_persisted` atomically records per-channel sequence state in `SQLiteSequenceStore` before mapping any non-allow governance decision to reserved policy bit 15. Bit 15 is already defined by this RTL as reserved/unknown and always selects the safe fallback. An allow decision maps to zero flags only after successful policy evaluation and envelope verification.
+
+The mapping intentionally uses one shared hold bit. It does not claim that silicon identifies religious affiliation, determines fairness, or measures consent. See [the integration contract](docs/SOFTWARE-HARDWARE-INTEGRATION.md) and [the canonical policy map](integration/policy-flag-map.json).
+
 ## Integration security boundary
 
 The adapter's `authenticated=True` argument is only a caller assertion. It is permitted only after a trusted component verifies a signed envelope or mutually authenticated transport and enforces freshness and anti-replay. The current RTL does not verify signatures, policy versions, timestamps, or sequence numbers. The policy bus must be isolated from untrusted software, DMA, debug, and test access.

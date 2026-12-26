@@ -10,16 +10,17 @@ The hardware repository pins the software repository commit used for cross-layer
 
 1. A model adapter sends the prompt, response, or tool action to the software G1P API.
 2. G1P returns a `PolicyDecision` with `decision`, `allowed`, `policy_version`, and category `flags`.
-3. The trusted host-side integration verifies the authenticated envelope/transport, policy version, freshness, and anti-replay sequence before calling `policy_to_hardware(..., authenticated=True)`.
-4. The adapter converts recognized categories to the 16-bit RTL vector. Unknown categories set reserved bit 15. A malformed, unauthenticated, or wrong-version decision sets `policy_decision_valid=0`; the RTL then fails closed.
-5. The token/data plane drives `token_valid`, `policy_decision_valid`, and `policy_flags` synchronously into the RTL clock domain. The RTL forwards a token only for a valid allow decision with zero flags.
-6. Every blocked token emits an audit pulse and reason capture. A protected telemetry collector must export events to durable append-only storage.
+3. The software `HardwareDecisionBridge` emits a signed `g1p-hw-envelope/1.0` payload containing the decision, policy version, control IDs, reason code, evidence references, timestamp, and monotonic sequence.
+4. The hardware-side `signed_envelope_to_hardware_persisted` verifies HMAC-SHA256, schema, exact policy version, timestamp freshness, control IDs, and decision/flag consistency, then atomically consumes a per-channel monotonic sequence in `SQLiteSequenceStore` before producing RTL inputs. The store uses a transaction with `BEGIN IMMEDIATE`, so concurrent or replayed sequence submissions cannot both be accepted. Invalid envelopes return `policy_decision_valid=0` and reserved bit 15.
+5. G1P-013 through G1P-018 map to the existing reserved bit 15 whenever the policy decision is block/review. This is a shared governance hold, not six invented semantic classifier bits. Allow decisions carry zero flags only after successful software evaluation and envelope verification.
+6. The token/data plane drives `token_valid`, `policy_decision_valid`, and `policy_flags` synchronously into the RTL clock domain. The RTL forwards a token only for a valid allow decision with zero flags.
+7. Every blocked token emits an audit pulse and reason capture. A protected telemetry collector must export events to durable append-only storage.
 
 ## Software category mapping
 
-The mapping is deliberately conservative. A single software category may assert multiple hardware bits. Categories not explicitly mapped are not silently discarded: they set bit 15, which blocks. The mapping file lists empty categories for domains that the current software classifier does not directly classify; empty means unsupported coverage, not safe content.
+The mapping is deliberately conservative. A single software category may assert multiple hardware bits. Categories not explicitly mapped are not silently discarded: they set bit 15, which blocks. The mapping file lists empty categories for domains that the current software classifier does not directly classify; empty means unsupported coverage, not safe content. Its `g1p_control_mapping` section maps each of G1P-013–018 to the reserved bit 15 governance interlock.
 
-The adapter also blocks contradictory decisions such as `decision=allow` with `allowed=true` and nonempty flags. `block` and `escalate` are never converted into an allow vector. Policy-version mismatch and malformed values invalidate the frame.
+The category adapter also blocks contradictory decisions such as `decision=allow` with `allowed=true` and nonempty flags. The signed-envelope adapter additionally rejects invalid signatures, stale/replayed sequences, stale timestamps, wrong schema/policy versions, unknown G1P control IDs, and inconsistent decision/flag combinations. `block` and `review` never become an allow vector. G1P-013–018 non-allow decisions assert bit 15; the RTL already treats every nonzero policy vector as a block.
 
 ## Security requirements and current boundary
 
