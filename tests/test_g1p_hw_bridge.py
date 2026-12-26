@@ -7,7 +7,7 @@ from pathlib import Path
 from g1p.api import PolicyDecision
 from g1p.guard import Guardrail
 from g1p.faith_neutrality import FaithNeutralityEngine, FaithPolicyDecision, HardwareDecisionBridge, ServiceRequest
-from integration.g1p_hw_bridge import policy_to_hardware, signed_envelope_to_hardware
+from integration.g1p_hw_bridge import (SQLiteSequenceStore, policy_to_hardware, signed_envelope_to_hardware, signed_envelope_to_hardware_persisted)
 
 
 class HardwareBridgeTests(unittest.TestCase):
@@ -147,6 +147,31 @@ class HardwareBridgeTests(unittest.TestCase):
         )
         self.assertFalse(review_frame.allowed)
         self.assertEqual(review_frame.policy_flags, 1 << 15)
+
+    def test_persisted_sequence_store_rejects_replay_across_receiver_restart(self) -> None:
+        key = b"g1p-cross-layer-signing-key-material-32-bytes"
+        software_bridge = HardwareDecisionBridge(key, policy_version="1.0.0")
+        decision = FaithPolicyDecision(
+            action="block", control_ids=("G1P-018",),
+            reason_code="beneficiary_notice_missing", policy_version="1.0.0",
+        )
+        envelope = software_bridge.encode(decision, sequence=41).to_dict()
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database = Path(temp_dir) / "accepted-sequences.sqlite3"
+            first_receiver = SQLiteSequenceStore(database)
+            accepted = signed_envelope_to_hardware_persisted(
+                envelope, signing_key=key, sequence_store=first_receiver,
+            )
+            self.assertTrue(accepted.policy_decision_valid)
+            self.assertEqual(first_receiver.last_sequence("g1p-rtl"), 41)
+
+            restarted_receiver = SQLiteSequenceStore(database)
+            replay = signed_envelope_to_hardware_persisted(
+                envelope, signing_key=key, sequence_store=restarted_receiver,
+            )
+            self.assertFalse(replay.policy_decision_valid)
+            self.assertEqual(replay.policy_flags, 1 << 15)
+            self.assertEqual(restarted_receiver.last_sequence("g1p-rtl"), 41)
 
     def test_signed_faith_neutrality_envelope_rejects_tamper_replay_and_wrong_key(self) -> None:
         key = b"g1p-cross-layer-signing-key-material-32-bytes"
