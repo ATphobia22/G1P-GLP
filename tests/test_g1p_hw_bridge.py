@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import unittest
+import tempfile
+from pathlib import Path
 
 from g1p.api import PolicyDecision
 from g1p.guard import Guardrail
-from g1p.faith_neutrality import FaithPolicyDecision, HardwareDecisionBridge
+from g1p.faith_neutrality import FaithNeutralityEngine, FaithPolicyDecision, HardwareDecisionBridge, ServiceRequest
 from integration.g1p_hw_bridge import policy_to_hardware, signed_envelope_to_hardware
 
 
@@ -64,6 +66,38 @@ class HardwareBridgeTests(unittest.TestCase):
         frame = policy_to_hardware(decision, authenticated=True)
         self.assertFalse(frame.allowed)
         self.assertNotEqual(frame.policy_flags, 0)
+
+    def test_beneficiary_opt_out_decision_is_split_into_baseline_allow_and_devotional_block(self) -> None:
+        key = b"g1p-cross-layer-signing-key-material-32-bytes"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            engine = FaithNeutralityEngine(
+                database_path=Path(temp_dir) / "faith-neutrality.sqlite3",
+                policy_version="1.0.0",
+            )
+            service = engine.evaluate_service(ServiceRequest(
+                beneficiary_id="beneficiary-001",
+                service_id="core-service",
+                eligible=True,
+                devotional_content_id="optional-prayer",
+                devotional_opt_in=False,
+            ))
+        software_bridge = HardwareDecisionBridge(key, policy_version="1.0.0")
+        baseline_envelope = software_bridge.encode(
+            service.to_policy_decision(channel="baseline"), sequence=21,
+        )
+        devotional_envelope = software_bridge.encode(
+            service.to_policy_decision(channel="devotional"), sequence=22,
+        )
+        baseline_frame = signed_envelope_to_hardware(
+            baseline_envelope.to_dict(), signing_key=key, last_sequence=20,
+        )
+        devotional_frame = signed_envelope_to_hardware(
+            devotional_envelope.to_dict(), signing_key=key, last_sequence=21,
+        )
+        self.assertTrue(baseline_frame.allowed)
+        self.assertEqual(baseline_frame.policy_flags, 0)
+        self.assertFalse(devotional_frame.allowed)
+        self.assertEqual(devotional_frame.policy_flags, 1 << 15)
 
     def test_signed_faith_neutrality_block_maps_to_reserved_rtl_interlock(self) -> None:
         key = b"g1p-cross-layer-signing-key-material-32-bytes"
