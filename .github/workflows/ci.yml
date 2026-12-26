@@ -25,7 +25,7 @@ jobs:
       - name: Fetch pinned software policy implementation
         run: |
           git clone --no-checkout https://github.com/ATphobia22/godfirst-llm-ml-protocol.git software/godfirst-llm-ml-protocol
-          git -C software/godfirst-llm-ml-protocol checkout --detach 5e6fb9e1a382eecb305f6fef07d1915e8744e434
+          git -C software/godfirst-llm-ml-protocol checkout --detach e44ae284271e2235288cabe5a62dac57bcb161a9
       - name: Run real software-to-hardware bridge tests
         env:
           PYTHONPATH: software/godfirst-llm-ml-protocol/g1p/package:.
